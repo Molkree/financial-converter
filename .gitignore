@@ -151,6 +151,8 @@ activemq-data/
 
 # Environments
 .env
+.db.env
+.importer.env
 .envrc
 .venv
 env/
