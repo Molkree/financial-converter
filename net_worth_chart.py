@@ -1,6 +1,7 @@
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 
 import httpx2
 import pandas as pd
@@ -32,6 +33,12 @@ class ShortAccountTypeProperty(StrEnum):
     LIABILITIES = "liabilities"
     INITIAL_BALANCE = "initial-balance"
     RECONCILIATION = "reconciliation"
+
+
+class ChartPrecision(StrEnum):
+    MONTHLY = "Monthly"
+    WEEKLY = "Weekly"
+    DAILY = "Daily"
 
 
 class AccountsArray(BaseModel):
@@ -80,13 +87,16 @@ class NetWorthData(BaseModel):
 
 @st.cache_data
 def get_net_worth_data(
-    accounts: list[int], start_date: date, end_date: date
+    accounts: list[int],
+    start_date: date,
+    end_date: date,
+    period: Literal["1D", "1W", "1M"] = "1W",
 ) -> NetWorthData:
     params = QueryParams(
         [
             ("start", start_date.isoformat()),
             ("end", end_date.isoformat()),
-            ("period", "1W"),
+            ("period", period),
             *(("accounts[]", str(account_id)) for account_id in accounts),
         ]
     )
@@ -98,7 +108,7 @@ def get_net_worth_data(
         "http://localhost/api/v1/chart/account/overview",
         params=params,
         headers=headers,
-        timeout=30,
+        timeout=60,
     )
     response.raise_for_status()
     account_data = ACCOUNT_CHART_DATA_ADAPTER.validate_python(response.json())
@@ -160,6 +170,28 @@ def main() -> None:
     start_date = st.date_input("Start date", value=default_start)
     default_end = datetime.now().date()
     end_date = st.date_input("End date", value=default_end) + timedelta(days=7)
+    with st.container(
+        horizontal=True,
+        horizontal_alignment="left",
+        vertical_alignment="center",
+        gap="small",
+    ):
+        precision = st.segmented_control(
+            "Chart precision",
+            options=ChartPrecision,
+            default=ChartPrecision.WEEKLY,
+            required=True,
+        )
+        precision = ChartPrecision(precision)
+        if precision is ChartPrecision.DAILY:
+            st.warning("Daily precision takes longer; use shorter date ranges.")
+
+    if precision is ChartPrecision.DAILY:
+        period: Literal["1D", "1W", "1M"] = "1D"
+    elif precision is ChartPrecision.MONTHLY:
+        period = "1M"
+    else:
+        period = "1W"
 
     if not selected_accounts:
         st.warning("Select at least one asset account to view the chart.")
@@ -170,7 +202,9 @@ def main() -> None:
         st.stop()
 
     try:
-        net_worth_data = get_net_worth_data(selected_accounts, start_date, end_date)
+        net_worth_data = get_net_worth_data(
+            selected_accounts, start_date, end_date, period
+        )
     except (httpx2.HTTPError, ValidationError, ValueError) as exc:
         st.error(f"Failed to fetch net worth data: {exc}")
         st.stop()
