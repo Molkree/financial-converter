@@ -48,17 +48,25 @@ def add_currency_rates(token: str, start_dt: datetime, end_dt: datetime) -> None
         for code, rate in rates.items():
             normalized_rate = str(rate.rate / rate.quantity)
             print(f"{code}: {normalized_rate}")
-            httpx2.post(
-                FIREFLY_API_URL,
-                headers={"authorization": f"Bearer {token}"},
-                json={
-                    "from": code,
-                    "to": "GEL",
-                    "rate": normalized_rate,
-                    "date": str(current_date),
-                },
-                timeout=60,
-            )
+            try:
+                response = httpx2.post(
+                    FIREFLY_API_URL,
+                    headers={"authorization": f"Bearer {token}"},
+                    json={
+                        "from": code,
+                        "to": "GEL",
+                        "rate": normalized_rate,
+                        "date": str(current_date),
+                    },
+                    timeout=60,
+                )
+                response.raise_for_status()
+            except httpx2.HTTPError as exc:
+                typer.echo(
+                    f"Failed to add {code} exchange rate for {current_date}: {exc}",
+                    err=True,
+                )
+                raise typer.Exit(code=1) from exc
         current_date += timedelta(days=1)
 
 
