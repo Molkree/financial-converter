@@ -1,4 +1,3 @@
-import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
@@ -7,7 +6,7 @@ import httpx2
 import pandas as pd
 import streamlit as st
 from httpx2 import QueryParams
-from pydantic import BaseModel, SecretStr, ValidationError, field_validator
+from pydantic import BaseModel, SecretStr, TypeAdapter, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 st.set_page_config(layout="wide")
@@ -15,8 +14,9 @@ st.set_page_config(layout="wide")
 
 class Settings(BaseSettings):
     token: SecretStr
-    cookie: SecretStr
-    model_config = SettingsConfigDict(env_file=".env", env_prefix="FIREFLY_")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_prefix="FIREFLY_", extra="ignore"
+    )
 
 
 settings = Settings.model_validate({})
@@ -60,6 +60,14 @@ def get_all_accounts(
     return AccountsArray.model_validate_json(response.content)
 
 
+class AccountChartData(BaseModel):
+    primary_currency_symbol: str
+    pc_entries: dict[str, Decimal]
+
+
+ACCOUNT_CHART_DATA_ADAPTER = TypeAdapter(list[AccountChartData])
+
+
 class NetWorthData(BaseModel):
     class Dataset(BaseModel):
         currency_symbol: str
@@ -69,33 +77,54 @@ class NetWorthData(BaseModel):
     datasets: list[Dataset]
     labels: list[date]
 
-    @field_validator("labels", mode="before")
-    @classmethod
-    def parse_labels(cls, value: list[str]) -> list[date]:
-        # January 1st, 2026; January 8th, 2026; etc
-        labels: list[date] = []
-        for label in value:
-            cleaned = re.sub(r"(\d+)(st|nd|rd|th)", r"\1", label)
-            labels.append(datetime.strptime(cleaned, "%B %d, %Y").date())
-        return labels
-
 
 @st.cache_data
 def get_net_worth_data(
     accounts: list[int], start_date: date, end_date: date
 ) -> NetWorthData:
-    headers = {"cookie": settings.cookie.get_secret_value()}
-    api_url = (
-        "http://localhost/chart/report/net-worth/{accounts}/{start_date}/{end_date}"
+    params = QueryParams(
+        [
+            ("start", start_date.isoformat()),
+            ("end", end_date.isoformat()),
+            ("period", "1W"),
+            *(("accounts[]", str(account_id)) for account_id in accounts),
+        ]
     )
-    url = api_url.format(
-        accounts=",".join(str(account_id) for account_id in accounts),
-        start_date=start_date.strftime("%Y%m%d"),
-        end_date=end_date.strftime("%Y%m%d"),
+    headers = {
+        "authorization": f"Bearer {settings.token.get_secret_value()}",
+        "accept": "application/json",
+    }
+    response = httpx2.get(
+        "http://localhost/api/v1/chart/account/overview",
+        params=params,
+        headers=headers,
+        timeout=30,
     )
-    response = httpx2.get(url, headers=headers, timeout=30)
     response.raise_for_status()
-    return NetWorthData.model_validate_json(response.content)
+    account_data = ACCOUNT_CHART_DATA_ADAPTER.validate_python(response.json())
+    if not account_data:
+        raise ValueError("Firefly returned no chart data for the selected accounts.")
+    if any(not item.pc_entries for item in account_data):
+        raise ValueError(
+            "Firefly returned no primary-currency chart data; "
+            "enable currency conversion."
+        )
+
+    labels = sorted({label for item in account_data for label in item.pc_entries})
+    totals = [
+        sum((item.pc_entries.get(label, Decimal()) for item in account_data), Decimal())
+        for label in labels
+    ]
+    return NetWorthData(
+        datasets=[
+            NetWorthData.Dataset(
+                currency_symbol=account_data[0].primary_currency_symbol,
+                data=totals,
+                label="Net worth",
+            )
+        ],
+        labels=[date.fromisoformat(label[:10]) for label in labels],
+    )
 
 
 def build_chart_frame(data: NetWorthData) -> pd.DataFrame:
@@ -142,7 +171,7 @@ def main() -> None:
 
     try:
         net_worth_data = get_net_worth_data(selected_accounts, start_date, end_date)
-    except (httpx2.HTTPError, ValidationError) as exc:
+    except (httpx2.HTTPError, ValidationError, ValueError) as exc:
         st.error(f"Failed to fetch net worth data: {exc}")
         st.stop()
 
