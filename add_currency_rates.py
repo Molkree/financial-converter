@@ -41,8 +41,8 @@ def get_currency_rates(target_date: date) -> dict[ISO4217, CurrencyRate]:
 
 
 def add_currency_rates(token: str, start_dt: datetime, end_dt: datetime) -> None:
-    current_date = end_dt.date()
-    while current_date >= start_dt.date():
+    current_date = start_dt.date()
+    while current_date <= end_dt.date():
         rates = get_currency_rates(current_date)
         print(f"Currency rates for {current_date}:")
         for code, rate in rates.items():
@@ -59,7 +59,7 @@ def add_currency_rates(token: str, start_dt: datetime, end_dt: datetime) -> None
                 },
                 timeout=60,
             )
-        current_date -= timedelta(days=1)
+        current_date += timedelta(days=1)
 
 
 if __name__ == "__main__":
