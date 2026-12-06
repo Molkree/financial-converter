@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -41,33 +42,32 @@ def get_currency_rates(target_date: date) -> dict[ISO4217, CurrencyRate]:
 
 
 def add_currency_rates(token: str, start_dt: datetime, end_dt: datetime) -> None:
+    rates_by_currency: defaultdict[ISO4217, dict[str, str]] = defaultdict(dict)
     current_date = start_dt.date()
     while current_date <= end_dt.date():
-        rates = get_currency_rates(current_date)
+        daily_rates = get_currency_rates(current_date)
         print(f"Currency rates for {current_date}:")
-        for code, rate in rates.items():
+        for code, rate in daily_rates.items():
             normalized_rate = str(rate.rate / rate.quantity)
             print(f"{code}: {normalized_rate}")
-            try:
-                response = httpx2.post(
-                    FIREFLY_API_URL,
-                    headers={"authorization": f"Bearer {token}"},
-                    json={
-                        "from": code,
-                        "to": "GEL",
-                        "rate": normalized_rate,
-                        "date": str(current_date),
-                    },
-                    timeout=60,
-                )
-                response.raise_for_status()
-            except httpx2.HTTPError as exc:
-                typer.echo(
-                    f"Failed to add {code} exchange rate for {current_date}: {exc}",
-                    err=True,
-                )
-                raise typer.Exit(code=1) from exc
+            rates_by_currency[code][str(current_date)] = normalized_rate
         current_date += timedelta(days=1)
+
+    for code, rates_by_date in rates_by_currency.items():
+        try:
+            response = httpx2.post(
+                f"{FIREFLY_API_URL}/by-currencies/{code}/GEL",
+                headers={
+                    "authorization": f"Bearer {token}",
+                    "accept": "application/json",
+                },
+                json=rates_by_date,
+                timeout=60,
+            )
+            response.raise_for_status()
+        except httpx2.HTTPError as exc:
+            typer.echo(f"Failed to add {code} exchange rates: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
 
 
 if __name__ == "__main__":
