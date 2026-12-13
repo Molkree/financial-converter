@@ -10,7 +10,7 @@ name: fireflyiii
 
 services:
   app:
-    image: fireflyiii/core:version-6.7.14
+    image: fireflyiii/core:version-6.7.15
     hostname: app
     container_name: firefly_iii_core
     stop_signal: SIGINT
@@ -36,7 +36,7 @@ services:
       - firefly_iii_db:/var/lib/mysql
 
   importer:
-    image: fireflyiii/data-importer:version-2.3.7
+    image: fireflyiii/data-importer:version-2.3.10
     hostname: importer
     restart: always
     container_name: firefly_iii_importer
