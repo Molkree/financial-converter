@@ -56,6 +56,28 @@ select = [
     "ICN",
     # flake8-builtins
     "A",
+    # flake8-pie
+    "PIE",
+    # Pylint
+    "PL",
+    # flake8-annotations
+    "ANN",
+    # flake8-unused-arguments
+    "ARG",
+    # flake8-blind-except
+    "BLE",
+    # flake8-boolean-trap
+    "FBT",
+    # refurb
+    "FURB",
+    # flake8-logging-format
+    "G",
+    # flake8-logging
+    "LOG",
+    # flake8-pytest-style
+    "PT",
+    # flake8-return
+    "RET",
 ]
 
 [tool.mypy]
