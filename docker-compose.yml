@@ -10,7 +10,7 @@ name: fireflyiii
 
 services:
   app:
-    image: fireflyiii/core:version-6.7.17
+    image: fireflyiii/core:version-6.7.22
     hostname: app
     container_name: firefly_iii_core
     stop_signal: SIGINT
